@@ -116,6 +116,7 @@ class Shell(QObject):
     osd = pyqtSignal(str, int)
     wifiResult = pyqtSignal(str, bool, bool, str)   # ssid, ok, needs password, message
     _statusReady = pyqtSignal(dict)
+    _appsReady = pyqtSignal(object)
     _partReady = pyqtSignal(str, "QVariant")
     _osdReady = pyqtSignal(str, int)
     _event = pyqtSignal(dict)
@@ -153,6 +154,22 @@ class Shell(QObject):
         self._watch_config()
         self._watcher.fileChanged.connect(self._config_changed)
         self._watcher.directoryChanged.connect(self._config_changed)
+        # Programs installed or removed while the shell runs (pacman, flatpak, the
+        # store, a program adding its own menu entry): the menu follows them.
+        self._apps_watcher = QFileSystemWatcher(self)
+        self._apps_timer = QTimer(self)
+        self._apps_timer.setSingleShot(True)
+        self._apps_timer.setInterval(1500)       # a package writes many files: wait for the last
+        self._apps_timer.timeout.connect(self._reload_apps)
+        self._apps_watcher.directoryChanged.connect(lambda _path: self._apps_timer.start())
+        self._appsReady.connect(self._set_apps)
+        self._apps_loading = False
+        self._watch_app_dirs()
+        # A folder that did not exist yet (the first flatpak, ~/.local/share/applications)
+        # cannot be watched until it does: look for new ones now and then.
+        self._apps_dirs_timer = QTimer(self)
+        self._apps_dirs_timer.timeout.connect(self._watch_app_dirs)
+        self._apps_dirs_timer.start(30000)
         self._starting = {}
         self._networks = []
         self._switcher = {"ids": [], "index": 0}
@@ -470,6 +487,51 @@ class Shell(QObject):
     def boardMode(self):
         """"" outside the Education edition, else "yetkili" or "kisitli"."""
         return mode.current() if mode.is_education() else ""
+
+    def _watch_app_dirs(self):
+        """Watch every applications folder (and the folders in them) that exists now."""
+        watched = set(self._apps_watcher.directories())
+        new = []
+        for base in shell.data_dirs():
+            root = os.path.join(base, "applications")
+            if not os.path.isdir(root):
+                continue
+            for dirpath, dirnames, _files in os.walk(root):
+                if dirpath not in watched:
+                    new.append(dirpath)
+                if dirpath.count(os.sep) - root.count(os.sep) >= 2:
+                    dirnames[:] = []
+        if new:
+            self._apps_watcher.addPaths(new)
+            if watched:                              # a folder appeared: it may hold programs already
+                self._apps_timer.start()
+
+    def _reload_apps(self):
+        if self._apps_loading:
+            self._apps_timer.start()
+            return
+        self._apps_loading = True
+
+        def load():
+            try:
+                apps = shell.applications()
+            except Exception as err:                  # never let the menu thread die silently
+                print("ozi-shell: could not read the programs: %s" % err, file=sys.stderr)
+                apps = None
+            self._appsReady.emit(apps)
+        threading.Thread(target=load, daemon=True).start()
+
+    def _set_apps(self, apps):
+        self._apps_loading = False
+        if apps is None:
+            return
+        if [a["id"] for a in apps] == [a["id"] for a in self._apps] and apps == self._apps:
+            return
+        self._apps = apps
+        self._by_id = {a["id"]: a for a in apps}
+        self._watch_app_dirs()
+        self.appsChanged.emit()
+        self.windowsChanged.emit()                   # the dock shows names and icons from the list
 
     def _start_tour(self):
         # An exception in a Qt callback ends the whole shell: never let a missing tour do that.
