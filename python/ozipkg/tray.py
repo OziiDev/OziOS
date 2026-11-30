@@ -39,14 +39,17 @@ def _value(v):
     return v
 
 
-def busctl(*args, timeout=3):
-    """Run `busctl --user --json=short ARGS`; the parsed reply or None."""
+def busctl(*args, timeout=3, ok=False):
+    """Run `busctl --user --json=short ARGS`; the parsed reply or None.
+    With ok=True: whether the call worked (many methods answer nothing)."""
     try:
         # "--" after the verb: a "-1" among the arguments is not an option.
         out = subprocess.run(["busctl", "--user", "--json=short", args[0], "--", *args[1:]],
                              capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
-        return None
+        return False if ok else None
+    if ok:
+        return out.returncode == 0
     if out.returncode != 0 or not out.stdout.strip():
         return None
     try:
@@ -188,7 +191,7 @@ def read_item(service):
 def activate(service, x=0, y=0, secondary=False):
     name, path = split_service(service)
     method = "SecondaryActivate" if secondary else "Activate"
-    return busctl("call", name, path, ITEM_IFACE, method, "ii", str(int(x)), str(int(y))) is not None
+    return busctl("call", name, path, ITEM_IFACE, method, "ii", str(int(x)), str(int(y)), ok=True)
 
 
 def menu(service, menu_path):
@@ -200,4 +203,4 @@ def menu(service, menu_path):
 def menu_click(service, menu_path, entry_id):
     name, _ = split_service(service)
     return busctl("call", name, menu_path, MENU_IFACE, "Event", "isvu",
-                  str(int(entry_id)), "clicked", "s", "", "0") is not None
+                  str(int(entry_id)), "clicked", "s", "", "0", ok=True)

@@ -930,23 +930,35 @@ class TrayWatcherAdaptor(QDBusAbstractAdaptor):
         return 0
 
 
+WATCHER = "org.kde.StatusNotifierWatcher"
+
+
 class Tray(QObject):
     """The tray icons in the bar: who registered, how they look, their menus."""
     changed = pyqtSignal()
     menuReady = pyqtSignal(str, "QVariantList")
     _itemReady = pyqtSignal(str, "QVariantMap")
+    _adopted = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
         self.services = []
         self._items = {}
         self._itemReady.connect(self._set_item)
+        self._adopted.connect(self._watched_added)
         self.adaptor = TrayWatcherAdaptor(self)
         bus = QDBusConnection.sessionBus()
         self.active = bus.registerObject("/StatusNotifierWatcher", self) and \
             bus.registerService("org.kde.StatusNotifierWatcher")
         if not self.active:
-            print("ozi-shell: another tray watcher is running", file=sys.stderr)
+            # Someone else got the watcher name first (kded6 is started by D-Bus
+            # when a program asks for it before the shell is up). Then the shell
+            # is a host: it shows what that watcher knows and follows its news.
+            print("ozi-shell: another tray watcher is running, showing its icons", file=sys.stderr)
+            for signal, slot in (("StatusNotifierItemRegistered", self._watched_added),
+                                 ("StatusNotifierItemUnregistered", self._watched_removed)):
+                bus.connect(WATCHER, "/StatusNotifierWatcher", WATCHER, signal, slot)
+            threading.Thread(target=self._adopt, daemon=True).start()
         # A program that quits takes its icon with it.
         bus.connect("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                     "NameOwnerChanged", self._owner_changed)
@@ -954,6 +966,28 @@ class Tray(QObject):
         for signal in ("NewIcon", "NewStatus", "NewToolTip", "NewTitle", "NewAttentionIcon"):
             bus.connect("", "", tray.ITEM_IFACE, signal, self._item_changed)
         self.adaptor.StatusNotifierHostRegistered.emit()
+
+    def _adopt(self):
+        """Take the icons the other watcher already has and tell it a host is here."""
+        reply = tray.busctl("get-property", WATCHER, "/StatusNotifierWatcher", WATCHER,
+                            "RegisteredStatusNotifierItems") or {}
+        tray.busctl("call", WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierHost",
+                    "s", "org.ozios.shell")
+        for service in reply.get("data") or []:
+            self._adopted.emit(service)
+
+    @pyqtSlot(str)
+    def _watched_added(self, service):
+        self.register(service, "")
+
+    @pyqtSlot(str)
+    def _watched_removed(self, service):
+        name, path = tray.split_service(service)
+        key = name + path
+        if key in self.services:
+            self.services.remove(key)
+            self._items.pop(key, None)
+            self.changed.emit()
 
     def register(self, service, sender):
         name, path = tray.split_service(service, sender)
