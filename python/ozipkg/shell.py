@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 DEFAULT_PINS = ("ozi-files", "firefox", "ozi-terminal", "ozi-store", "ozi-look")
 # Programs OziOS replaced with its own: a pin of the old one shows the new one.
@@ -573,6 +574,13 @@ POWER_PROFILES = ("power-saver", "balanced", "performance")
 
 
 def power_profile():
+    # Straight from D-Bus: powerprofilesctl is a Python program (~0.3 s a call).
+    for name, path in (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                       ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")):
+        out = _run(["busctl", "--system", "get-property", name, path, name, "ActiveProfile"]) or ""
+        m = re.match(r's "(.*)"', out.strip())
+        if m and m.group(1) in POWER_PROFILES:
+            return m.group(1)
     out = (_run(["powerprofilesctl", "get"]) or "").strip()
     return out if out in POWER_PROFILES else ""
 
@@ -597,11 +605,18 @@ def media(action):
     return True
 
 
-def full_status():
-    """Everything the bar and the quick panel show."""
-    w, b = wifi(), bluetooth()
-    return dict(status(), wifi=w, bluetooth=b, airplane=airplane(w, b),
-                brightness=brightness(), power=power_profile())
+_slow = {"at": 0.0, "parts": None}
+
+
+def full_status(max_age=0.0, clock=time.monotonic):
+    """Everything the bar and the quick panel show. Wi-Fi radio, Bluetooth and
+    the power profile cost several programs each and rarely change: with
+    max_age they are reused for that many seconds (the bar's 4 s tick)."""
+    now = clock()
+    if _slow["parts"] is None or now - _slow["at"] >= max_age:
+        w, b = wifi(), bluetooth()
+        _slow.update(at=now, parts=dict(wifi=w, bluetooth=b, airplane=airplane(w, b), power=power_profile()))
+    return dict(status(), brightness=brightness(), **_slow["parts"])
 
 
 # ---- wallpapers ---------------------------------------------------------

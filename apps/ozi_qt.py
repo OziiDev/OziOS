@@ -112,7 +112,19 @@ def apply_theme(engine, theme_id=None):
     return True
 
 
+def keep_running_on_errors():
+    """PyQt ends the whole program (abort) when a slot raises and nobody set
+    sys.excepthook. Print the error and carry on instead: one bad click must
+    not close the window."""
+    import traceback
+
+    def hook(kind, value, tb):
+        traceback.print_exception(kind, value, tb, file=sys.stderr)
+    sys.excepthook = hook
+
+
 def run(qml_file, backend, title, desktop_name, icon="ozios", setup=None):
+    keep_running_on_errors()
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName(title)
     app.setDesktopFileName(desktop_name)

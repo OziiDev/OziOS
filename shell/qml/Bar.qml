@@ -26,7 +26,16 @@ Window {
 
     readonly property var locale: Qt.locale(Shell.locale)
     property date now: new Date()
-    Timer { interval: 1000; repeat: true; running: true; onTriggered: bar.now = new Date() }
+    // The bar shows minutes: look every second (right after a suspend too)
+    // but only redraw when the minute turns.
+    Timer {
+        interval: 1000; repeat: true; running: true
+        onTriggered: {
+            const d = new Date()
+            if (d.getMinutes() !== bar.now.getMinutes() || d.getDate() !== bar.now.getDate())
+                bar.now = d
+        }
+    }
 
     Rectangle {
         anchors.fill: parent

@@ -25,7 +25,9 @@ Window {
     readonly property bool covered: {
         const active = Shell.workspaces.find(w => w.active)
         const index = active ? active.index : 1
-        return Shell.windows.some(w => !w.minimized && w.fullscreen && w.workspace === index)
+        // Fullscreen or maximised: nobody sees the moving wallpaper, so it rests.
+        return Shell.windows.some(w => !w.minimized && w.workspace === index
+                                  && (w.fullscreen || (w.width >= win.width - 4 && w.height >= win.height * 0.7)))
     }
     readonly property string chosen: Shell.look.wallpaper || "tesseract"
     readonly property bool live: chosen === "tesseract"

@@ -686,6 +686,13 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // The clipboard's thread talks to the Wayland connection winit owns:
+        // end it while that connection is still open, or closing the last
+        // tab crashes in wl_proxy_destroy.
+        self.clipboard = None;
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {

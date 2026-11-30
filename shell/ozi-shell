@@ -187,7 +187,7 @@ class Shell(QObject):
         self._refresh_windows()
         threading.Thread(target=self._listen, daemon=True).start()
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self.refreshStatus)
+        self._timer.timeout.connect(self._tick_status)
         self._timer.start(4000)
         self.refreshStatus()
 
@@ -801,6 +801,10 @@ class Shell(QObject):
     def refreshStatus(self):
         threading.Thread(target=lambda: self._statusReady.emit(shell.full_status()), daemon=True).start()
 
+    def _tick_status(self):
+        # The bar's tick: volume, battery and network now, the rest every 30 s.
+        threading.Thread(target=lambda: self._statusReady.emit(shell.full_status(max_age=30)), daemon=True).start()
+
     def _set_status(self, status):
         self._status = status
         self.statusChanged.emit()
@@ -1126,6 +1130,9 @@ class Notifications(QObject):
 
 
 def main():
+    # An error in a slot must not abort the whole desktop: print it, go on.
+    import traceback
+    sys.excepthook = lambda kind, value, tb: traceback.print_exception(kind, value, tb, file=sys.stderr)
     app = QGuiApplication(sys.argv)
     if _own_layer_shell:
         # Read by Qt while the application started; programs started from here get a clean one.

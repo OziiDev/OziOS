@@ -34,7 +34,10 @@ Window {
                 required property var modelData
                 width: list.width
                 readonly property var buttons: modelData.actions.filter(a => a.key !== "default")
-                height: Math.max(68, (buttons.length > 0 ? actionRow.y + actionRow.height : body.y + body.height) + 14)
+                // From the parts' own sizes, not their places: reading body.y/height
+                // here fed back into the layout (a binding loop on every card).
+                height: Math.max(68, 14 + summary.implicitHeight + 3 + body.implicitHeight
+                                     + (buttons.length > 0 ? 10 + 28 : 0) + 14)
                 radius: 14
                 color: win.c.raised
                 border.width: 1
